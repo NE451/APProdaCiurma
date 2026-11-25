@@ -40,11 +40,17 @@ function getUserDisplayName(user){
 }
 function updateAuthStatus(){
   const status=document.querySelector("#auth-status");
+  const loginLink=document.querySelector("#login-link");
+  const managementLink=document.querySelector("#management-link");
   if(!status)return;
   if(!currentUser){
     status.innerHTML="";
+    if(loginLink)loginLink.hidden=false;
+    if(managementLink)managementLink.hidden=true;
     return;
   }
+  if(loginLink)loginLink.hidden=true;
+  if(managementLink)managementLink.hidden=false;
   status.innerHTML=`<button class="auth-status-button" type="button" onclick="signOut()">👤 ${esc(getUserDisplayName(currentUser))} · Esci</button>`;
 }
 async function signOut(){
@@ -72,6 +78,16 @@ async function loadFromSupabase(){
   db.attendance={};
   attendanceResult.data.forEach(row=>{
     db.attendance[`${row.animatore_id}-${row.incontro_id}`]=row.presente===true;
+  });
+}
+async function reloadMeetingAttendance(meetingId){
+  const {data,error}=await supabaseClient.from("presenze")
+    .select("animatore_id,presente")
+    .eq("incontro_id",meetingId);
+  if(error) throw error;
+  const attendanceByAnimator=new Map(data.map(row=>[row.animatore_id,row.presente===true]));
+  db.animators.forEach(animator=>{
+    db.attendance[`${animator.id}-${meetingId}`]=attendanceByAnimator.get(animator.id)===true;
   });
 }
 async function saveMeetingAttendance(meetingId){
@@ -185,7 +201,13 @@ function attendancePage(){
  <div class="card"><div class="field"><label>Incontro</label><select onchange="selectMeeting(this.value)">${meetings.map(x=>`<option value="${x.id}" ${x.id===m.id?'selected':''}>${fmtDate(x.date)} · ${esc(x.title)} · ${x.type}${x.group?' · gruppo '+esc(x.group):''}</option>`).join("")}</select></div><div class="actions"><button class="btn secondary" onclick="allPresent(${m.id})">✅ Tutti presenti</button><button class="btn success" onclick="saveMeetingAttendance(${m.id})">💾 Salva su Supabase</button></div></div>
  <div class="table-wrap" style="margin-top:16px"><table class="table"><thead><tr><th>Animatore</th><th>Presenza</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
-function selectMeeting(id){selectedMeetingId=Number(id);location.hash="#/admin/presenze"}
+async function selectMeeting(id){
+ selectedMeetingId=Number(id);
+ try{
+  await reloadMeetingAttendance(selectedMeetingId);
+  attendancePage();
+ }catch(error){showError(error)}
+}
 function togglePresence(a,m){
  const presente=!db.attendance[`${a}-${m}`];
  db.attendance[`${a}-${m}`]=presente;
